@@ -25,7 +25,26 @@ def adjust_history(days, bars, splits):
     return adjusted[::-1]
 
 
-def calculate(days, snapshots, reference, split_rows):
+def common_liquidity(series, kind):
+    """Return status and number of observed sessions used for ADV20.
+
+    A short leading history is permitted (e.g., a recent listing). Do not
+    silently interpret a hole in an established history as a new listing.
+    """
+    today = series[-1]
+    if kind not in STOCK_TYPES or today is None or today[3] < 2:
+        return "ineligible", 0
+    first = next(i for i, bar in enumerate(series) if bar is not None)
+    tail = series[max(first, len(series) - 20):]
+    if any(bar is None for bar in tail):
+        return "missing_history", len(tail)
+    # Close × volume estimates dollar turnover; do not mix RTH-only VWAP
+    # with all-session volume. Split-adjustment cancels in this product.
+    dollar_volume = mean(bar[3] * bar[4] for bar in tail)
+    return ("eligible" if dollar_volume > 750_000 else "ineligible"), len(tail)
+
+
+def calculate(days, snapshots, reference, split_rows, *, include_common=False):
     if len(days) < VOLUME_DAYS or len(days) != len(snapshots):
         raise DataError("At least 63 complete trading sessions are required")
     if days != sorted(set(days)):
@@ -63,11 +82,40 @@ def calculate(days, snapshots, reference, split_rows):
     eligible = {"Sector2_market": 0, "Sector_market": 0, **{name: 0 for name in hits}}
     no_history = 0
     unmatched = 0
+    common = {"universe_count": 0, "short_volume_history": 0, "missing_volume_history": 0,
+              "sma20": {"above": 0, "below": 0, "equal": 0},
+              "eligible": {"sma20": 0, **{name: 0 for name in hits}}}
+    common_hits = {name: [] if v is not None else None for name, v in hits.items()}
     for symbol, today in snapshots[-1].items():
         if symbol not in types:
             unmatched += 1
             continue
         series = adjust_history(days, [x.get(symbol) for x in snapshots], splits[symbol])
+        if include_common:
+            status, history = common_liquidity(series, types[symbol])
+            if status == "missing_history":
+                common["missing_volume_history"] += 1
+            if status == "eligible":
+                common["universe_count"] += 1
+                if history < 20:
+                    common["short_volume_history"] += 1
+                if all(bar is not None for bar in series[-20:]):
+                    sma20 = mean(bar[3] for bar in series[-20:])
+                    common["eligible"]["sma20"] += 1
+                    common["sma20"]["above" if today[3] > sma20 else "below" if today[3] < sma20 else "equal"] += 1
+                if all(bar is not None for bar in series[-6:]):
+                    common["eligible"]["Up20pct5days"] += 1
+                    if today[3] >= series[-6][3] * 1.2:
+                        common_hits["Up20pct5days"].append(symbol)
+                for name, n in SCANS.items():
+                    if common_hits[name] is None or any(bar is None for bar in series[-n:]):
+                        continue
+                    common["eligible"][name] += 1
+                    high = name.startswith("NH")
+                    index = 1 if high else 2
+                    extreme = (max if high else min)(bar[index] for bar in series[-n:])
+                    if today[index] == extreme:
+                        common_hits[name].append(symbol)
         tail = series[-VOLUME_DAYS:]
         if any(b is None for b in tail):
             no_history += 1
@@ -101,7 +149,7 @@ def calculate(days, snapshots, reference, split_rows):
     for counts in breadth.values():
         denom = counts["above"] + counts["below"]
         counts["above_pct"] = 100 * counts["above"] / denom if denom else None
-    return {
+    result = {
         "status": "pilot", "session": days[-1], "history_sessions": len(days),
         "bar_count": len(snapshots[-1]), "reference_unmatched": unmatched,
         "missing_63_session_history": no_history,
@@ -109,3 +157,11 @@ def calculate(days, snapshots, reference, split_rows):
         "scan_counts": {k: None if v is None else len(v) for k, v in hits.items()},
         "scan_tickers": {k: None if v is None else sorted(v) for k, v in hits.items()},
     }
+    if include_common:
+        counts = common["sma20"]
+        denom = counts["above"] + counts["below"]
+        counts["above_pct"] = 100 * counts["above"] / denom if denom else None
+        common["scan_counts"] = {k: None if v is None else len(v) for k, v in common_hits.items()}
+        common["scan_tickers"] = {k: None if v is None else sorted(v) for k, v in common_hits.items()}
+        result["common_universe"] = common
+    return result

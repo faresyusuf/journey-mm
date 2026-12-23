@@ -36,6 +36,7 @@ def main(argv=None):
     calc = sub.add_parser("calculate", help="Calculate one session from cached bars")
     calc.add_argument("--date", type=date.fromisoformat, required=True)
     calc.add_argument("--sessions", type=int, choices=[63, 252], default=63)
+    calc.add_argument("--common", action="store_true", help="Also evaluate shared dollar-volume universe separately")
     calc.add_argument("--offline", action="store_true", help="Reuse saved target reference and splits")
     args = parser.parse_args(argv)
     root = args.data_dir
@@ -66,11 +67,12 @@ def main(argv=None):
             else:
                 api = Massive(os.getenv("MASSIVE_API_KEY", ""))
                 reference, splits = api.tickers(days[-1]), api.splits(days[0], days[-1])
-            result = calculate(days, snapshots, reference, splits)
+            result = calculate(days, snapshots, reference, splits, include_common=args.common)
             if not args.offline:
                 save_json(ticker_path, reference)
                 save_json(split_path, splits)
-            save_json(root / "results" / f"{days[-1]}.json.gz", result)
+            suffix = "-common" if args.common else ""
+            save_json(root / "results" / f"{days[-1]}{suffix}.json.gz", result)
             print("Pilot result saved privately; no live spreadsheet changes")
         return 0
     except DataError as exc:

@@ -113,3 +113,26 @@ would need a compliant persistent private cache and careful data isolation.
 ```sh
 python -m unittest discover -s tests -v
 ```
+
+### Shared dollar-volume universe (separate pilot)
+
+```sh
+journey-mm calculate --date 2026-12-22 --sessions 63 --offline --common
+```
+
+The optional calculation keeps the original Finviz-style comparison intact and
+writes `results/YYYY-MM-DD-common.json.gz` instead of replacing it. All common
+universe metrics use the same admission rules: common stocks/common ADRs,
+closing price at least $2, average daily dollar volume (close × volume) strictly
+above $750,000 over the latest 20 exchange sessions including the target.
+Close × volume is an estimated dollar turnover, not exact traded dollars.
+
+A recent listing with fewer than 20 consecutive observed sessions uses its
+available history, even one completed session. A missing bar after the first
+observed bar within the relevant window is treated as incomplete history,
+not as a new listing. A leading short history is not proof of an IPO. Each
+indicator still requires its own complete lookback: SMA20/NH20 20 sessions,
+NH50 50, NH 252; the five-session return requires today's close and the close
+five sessions earlier. Report the common universe size and each indicator's
+eligible denominator independently rather than counting insufficient history as
+a failed signal. No extra per-scan price or volume gate is applied.
