@@ -67,10 +67,12 @@ def main(argv=None):
             else:
                 api = Massive(os.getenv("MASSIVE_API_KEY", ""))
                 reference, splits = api.tickers(days[-1]), api.splits(days[0], days[-1])
-            result = calculate(days, snapshots, reference, splits, include_common=args.common)
             if not args.offline:
+                # Cache complete fetched reference data even if a later
+                # calculation guard rejects it; diagnose without refetching.
                 save_json(ticker_path, reference)
                 save_json(split_path, splits)
+            result = calculate(days, snapshots, reference, splits, include_common=args.common)
             suffix = "-common" if args.common else ""
             save_json(root / "results" / f"{days[-1]}{suffix}.json.gz", result)
             print("Pilot result saved privately; no live spreadsheet changes")

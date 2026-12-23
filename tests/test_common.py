@@ -39,6 +39,20 @@ class TestCommonUniverse(unittest.TestCase):
         base = calculate(days, snapshots, reference, [])
         self.assertEqual({k:v for k,v in result.items() if k!="common_universe"}, base)
 
+    def test_ambiguous_split_excludes_only_affected_symbol(self):
+        days, snapshots, reference = fixture()
+        events = [
+            dict(ticker="UP", execution_date=days[-1], split_from=1, split_to=2),
+            dict(ticker="UP", execution_date=days[-1], split_from=1, split_to=3),
+        ]
+        result = calculate(days, snapshots, reference, events, include_common=True)
+        self.assertEqual(result["ambiguous_split_excluded"], 1)
+        self.assertNotIn("UP", result["scan_tickers"]["NH20"])
+        common = result["common_universe"]
+        self.assertNotIn("UP", common["scan_tickers"]["NH20"])
+        self.assertIn("FLAT", common["scan_tickers"]["NH20"])
+        self.assertEqual(common["universe_count"], 2)
+
     def test_ipo_can_score_once_20_bars_available(self):
         days, snapshots, reference = fixture()
         reference.append(dict(ticker="IPO", type="CS"))

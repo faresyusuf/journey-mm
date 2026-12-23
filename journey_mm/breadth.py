@@ -66,13 +66,16 @@ def calculate(days, snapshots, reference, split_rows, *, include_common=False):
         raise DataError("Reference coverage below 90% of today's bars")
     splits = defaultdict(list)
     seen = set()
+    ambiguous_splits = set()
     for event in split_rows:
         symbol, execution = event.get("ticker"), event.get("execution_date")
         if not isinstance(symbol, str) or not isinstance(execution, str) or not days[0] <= execution <= days[-1]:
             raise DataError("Invalid split range")
         key = (symbol, execution)
         if key in seen:
-            raise DataError("Multiple split events for same symbol/date need review")
+            # Multiple events on one effective date are ambiguous without
+            # reviewing the corporate action. Exclude only that symbol.
+            ambiguous_splits.add(symbol)
         seen.add(key)
         ratio = numeric(event.get("split_to"), positive=True) / numeric(event.get("split_from"), positive=True)
         splits[symbol].append((execution, ratio))
@@ -82,11 +85,15 @@ def calculate(days, snapshots, reference, split_rows, *, include_common=False):
     eligible = {"Sector2_market": 0, "Sector_market": 0, **{name: 0 for name in hits}}
     no_history = 0
     unmatched = 0
+    split_excluded = 0
     common = {"universe_count": 0, "short_volume_history": 0, "missing_volume_history": 0,
               "sma20": {"above": 0, "below": 0, "equal": 0},
               "eligible": {"sma20": 0, **{name: 0 for name in hits}}}
     common_hits = {name: [] if v is not None else None for name, v in hits.items()}
     for symbol, today in snapshots[-1].items():
+        if symbol in ambiguous_splits:
+            split_excluded += 1
+            continue
         if symbol not in types:
             unmatched += 1
             continue
@@ -152,6 +159,7 @@ def calculate(days, snapshots, reference, split_rows, *, include_common=False):
     result = {
         "status": "pilot", "session": days[-1], "history_sessions": len(days),
         "bar_count": len(snapshots[-1]), "reference_unmatched": unmatched,
+        "ambiguous_split_excluded": split_excluded,
         "missing_63_session_history": no_history,
         "breadth": breadth, "eligible": eligible,
         "scan_counts": {k: None if v is None else len(v) for k, v in hits.items()},

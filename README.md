@@ -136,3 +136,10 @@ NH50 50, NH 252; the five-session return requires today's close and the close
 five sessions earlier. Report the common universe size and each indicator's
 eligible denominator independently rather than counting insufficient history as
 a failed signal. No extra per-scan price or volume gate is applied.
+
+If more than one split event appears for the same symbol and effective date,
+the affected symbol is excluded from both pilot universes and counted in
+`ambiguous_split_excluded`; the remaining market is still evaluated. Resolving
+that event requires separate corporate-action evidence. Complete reference and
+split responses are saved privately before calculation so an offline run can
+reproduce errors without repeating API requests.
