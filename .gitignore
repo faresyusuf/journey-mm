@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+data/
+*.json.gz
+*.parquet
+*.csv
+*.sqlite*
+*.json
+*.pem
+*.key
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.DS_Store
